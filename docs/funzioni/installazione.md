@@ -53,8 +53,8 @@ Non e' automatico: nessun webhook o timer. Se il push non e' fatto, il container
 Render (dal `Dockerfile`, si addormenta), Fly.io (`fly launch`, usa `PORT`), oppure la macchina di casa esposta con
 Cloudflare Tunnel o Tailscale Funnel. Sempre con `APP_PASSWORD` e `SECRET_KEY` casuale. Nessuna di queste e' configurata nel repo.
 
-**Aggiornare gli aeroporti**: `python scripts/build_airports.py` (scarica da OurAirports, serve internet) rigenera
-`app/data/airports.json`. Poi test, commit, `psb-update`; l'exe Windows contiene lo stesso file e si ricostruisce da solo al push.
+**Aggiornare gli aeroporti**: `python scripts/build_airports.py` (scarica da OurAirports, serve internet e `pip install -r requirements-dev.txt` per `timezonefinder`) rigenera
+`app/data/airports.json`, compreso il fuso `tz` di ogni aeroporto (`--add-tz` aggiunge solo il fuso al file esistente). Poi test, commit, `psb-update`; l'exe Windows contiene lo stesso file e si ricostruisce da solo al push.
 
 **Variabili d'ambiente** (solo nomi; default in `app/config.py`, letti una volta all'avvio, quindi dopo ogni cambio serve riavvio):
 `APP_PASSWORD` (vuota = nessun login; usata da `app/auth.py`), `SECRET_KEY` (firma il cookie `psb_session`, 30 giorni),

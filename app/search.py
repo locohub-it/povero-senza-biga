@@ -21,6 +21,7 @@ from .config import settings
 from .filters import FlightFilters
 from .flights import FlightSearchError, GoogleHints, Itinerary, search_one_way, shift_date
 from .roundtrip import chain_links, same_carrier_chain
+from .timezones import enough_gap
 
 _cache = TTLCache(settings.cache_ttl_seconds)
 
@@ -143,7 +144,8 @@ def build_chains(legs: list[list[Itinerary]], min_gap_hours: int, limit: int, po
                  beam: int = 400, adults: int = 1, max_total: int | None = None) -> list[dict]:
     """Combina un volo per ogni tappa nella sequenza più economica.
 
-    Vincolo: ogni volo parte almeno `min_gap_hours` dopo l'arrivo del precedente.
+    Vincolo: ogni volo parte almeno `min_gap_hours` dopo l'arrivo del precedente
+    (confronto in UTC con il fuso dei due aeroporti; senza fuso, orari locali).
     Gli aeroporti tra una tappa e l'altra possono essere diversi (es. arrivo a
     Malpensa e ripartenza da Linate): viene segnalato nel risultato.
     Con `max_total` restano solo le sequenze che in totale non superano quel prezzo.
@@ -157,9 +159,10 @@ def build_chains(legs: list[list[Itinerary]], min_gap_hours: int, limit: int, po
     for nxt in pools[1:]:
         grown = []
         for total, chain in chains:
-            ready = datetime.fromisoformat(chain[-1].arrival) + gap
+            last = chain[-1]
             for it in nxt:
-                if datetime.fromisoformat(it.departure) >= ready and within(total + it.price):
+                if (enough_gap(last.arrival, last.destination, it.departure, it.origin, gap)
+                        and within(total + it.price)):
                     grown.append((total + it.price, chain + [it]))
         grown.sort(key=lambda c: c[0])
         chains = grown[:beam]

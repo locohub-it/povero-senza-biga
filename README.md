@@ -263,7 +263,7 @@ Senza attivare il venv: `.venv/bin/python -m pytest -q`.
 python scripts/build_airports.py
 ```
 
-Rigenera `app/data/airports.json` dai dati di [OurAirports](https://ourairports.com/data/) (dominio pubblico).
+Rigenera `app/data/airports.json` dai dati di [OurAirports](https://ourairports.com/data/) (dominio pubblico) e aggiunge a ogni aeroporto il fuso orario (`tz`, richiede `timezonefinder` da `requirements-dev.txt`). `--add-tz` aggiunge solo il fuso al file esistente.
 
 ## Licenza
 

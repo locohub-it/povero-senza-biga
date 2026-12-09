@@ -4,12 +4,21 @@
 Keeps scheduled-service airports with a 3-letter IATA code and a large,
 medium or small airport type, and writes a compact JSON array sorted by
 type (large, medium, small) and then by name.
+
+Every airport also gets `tz` (IANA time zone name, e.g. "Europe/Rome"),
+computed offline from lat/lon with `timezonefinder` (dev dependency:
+`pip install -r requirements-dev.txt`).
+
+Usage:
+    python scripts/build_airports.py           # full rebuild (downloads data)
+    python scripts/build_airports.py --add-tz  # only add/refresh `tz` in the existing file
 """
 
 import csv
 import io
 import json
 import re
+import sys
 import urllib.request
 from pathlib import Path
 
@@ -43,6 +52,28 @@ def clean_city(iata: str, municipality: str) -> str:
     city = re.sub(r"\s*\(.*?\)", "", municipality)
     city = city.split(",")[0].split("/")[0].strip()
     return city or municipality
+
+
+def add_timezones(records: list[dict]) -> int:
+    """Aggiunge `tz` a ogni record (in place). Ritorna quanti non hanno un fuso."""
+    from timezonefinder import TimezoneFinder
+
+    finder = TimezoneFinder()
+    missing = 0
+    for r in records:
+        tz = finder.timezone_at(lng=r["lon"], lat=r["lat"])
+        if tz is None:
+            missing += 1
+        else:
+            r["tz"] = tz
+    return missing
+
+
+def write_records(records: list[dict]) -> None:
+    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+    with OUTPUT_PATH.open("w", encoding="utf-8") as fh:
+        json.dump(records, fh, separators=(",", ":"), ensure_ascii=False)
+    print(f"Wrote {len(records)} airports to {OUTPUT_PATH}")
 
 
 def download_text(url: str) -> str:
@@ -92,14 +123,17 @@ def build_records(airports_text: str, country_names: dict[str, str]) -> list[dic
 
 
 def main() -> None:
+    if "--add-tz" in sys.argv[1:]:
+        records = json.loads(OUTPUT_PATH.read_text(encoding="utf-8"))
+        missing = add_timezones(records)
+        write_records(records)
+        print(f"Airports without a time zone: {missing}")
+        return
     countries = load_countries(download_text(COUNTRIES_URL))
     airports = build_records(download_text(AIRPORTS_URL), countries)
-
-    OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with OUTPUT_PATH.open("w", encoding="utf-8") as fh:
-        json.dump(airports, fh, separators=(",", ":"), ensure_ascii=False)
-
-    print(f"Wrote {len(airports)} airports to {OUTPUT_PATH}")
+    missing = add_timezones(airports)
+    write_records(airports)
+    print(f"Airports without a time zone: {missing}")
 
 
 if __name__ == "__main__":

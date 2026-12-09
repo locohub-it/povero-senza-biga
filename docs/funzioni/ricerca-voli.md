@@ -1,6 +1,6 @@
 # Ricerca voli
 
-Ultimo controllo sul codice: 9/12/2026 (108 test pytest passano, tutti offline).
+Ultimo controllo sul codice: 9/12/2026 (115 test pytest passano, tutti offline).
 
 ## In breve
 
@@ -26,7 +26,7 @@ per giorno (`/api/date-prices`), che colora il selettore di date.
     fuori dal semaforo). Una query fallita finisce in `errors` e NON blocca le altre.
   - `_dedupe` per `Itinerary.key` (numeri di volo + orari), poi `filters.accepts`, poi ordinamento per prezzo e durata.
   - `build_chains`: per ogni tappa prende i 30 voli piu' economici (`pool`), costruisce le catene con beam di 400,
-    vincolo "ogni volo parte almeno `min_hours_at_destination` ore dopo l'arrivo del precedente", restituisce le prime 30
+    vincolo "ogni volo parte almeno `min_hours_at_destination` ore dopo l'arrivo del precedente" (confronto in UTC, vedi `timezones.py`), restituisce le prime 30
     (`max_combos`). Per ogni catena: `total`, `keys`, `nights`, `same_airport_connections`, `returns_home`,
     `same_airline`, `links`. Servono almeno 2 tappe, altrimenti nessuna combinazione.
   - `price_calendar`: prezzo minimo per giorno tra i voli trovati (campo `calendar` di ogni tappa).
@@ -42,6 +42,10 @@ per giorno (`/api/date-prices`), che colora il selettore di date.
   (solo voli diretti e compagnie del gruppo Ryanair `RYANAIR_CODES`), multi-citta' su Google Flights; nessun link se
   gli aeroporti non combaciano (biglietti separati).
 - `date_prices.py`: `fetch_date_prices(origins, dests, start, end, adults)` per il calendario (vedi sotto).
+- `timezones.py`: gli orari dei voli sono locali senza fuso (cosi' li da Google). `enough_gap(arrivo, aeroporto di arrivo,
+  partenza, aeroporto di partenza, gap)` li converte in UTC col fuso IANA di ciascun aeroporto (`zoneinfo`, libreria
+  standard; `tzdata` in `requirements.txt` per Windows e immagini slim) e confronta. Se uno dei due aeroporti non ha `tz`
+  o il fuso non e' valido, ricade sugli orari locali senza errori. Usato solo da `build_chains`.
 - `cache.py`: `TTLCache` in memoria, thread-safe, max 2000 elementi (si sfoltisce per scadenza, poi il piu' vecchio).
 - `config.py`: variabili d'ambiente `CURRENCY`, `LANGUAGE`, `MAX_CONCURRENCY`, `MAX_QUERIES`, `CACHE_TTL_MINUTES`.
 
@@ -68,9 +72,9 @@ una richiesta alla volta. `parse_calendar_response` cerca i prezzi ovunque nella
 ### Aeroporti (`app/data/airports.json`)
 
 4007 aeroporti con servizio di linea e codice IATA, campi: `iata, name, city, country` (nome inglese, es. "Italy"),
-`cc, continent, lat, lon, size` (L/M/S). Generato da `scripts/build_airports.py` (dati OurAirports, dominio pubblico);
+`cc, continent, lat, lon, size` (L/M/S), `tz` (nome IANA, es. "Europe/Rome", calcolato offline da lat/lon con `timezonefinder`; esposto anche da `/api/airports`). Generato da `scripts/build_airports.py` (dati OurAirports, dominio pubblico);
 `SERVED_CITY` nello script corregge la citta' servita (MXP -> Milano, BVA -> Paris, STN -> London...) e `clean_city`
-toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_airports.py` (richiede internet).
+toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_airports.py` (richiede internet e `timezonefinder`, che sta solo in `requirements-dev.txt`); `python scripts/build_airports.py --add-tz` aggiunge/aggiorna solo `tz` nel file esistente senza scaricare nulla.
 `main.airports()` lo carica una volta (`lru_cache`) e aggiunge il campo `_s` per la ricerca (non esposto da `_public`).
 
 ### Frontend (`static/app.js`, `static/index.html`)
@@ -122,8 +126,9 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
   (`povero.flights`). Il campo `retryable` di `FlightSearchError` esiste ma nessun codice lo mette a False: si ritenta sempre.
 - La cache dei voli e' in memoria del processo: si perde al riavvio e vale 30 min (`CACHE_TTL_MINUTES`). La chiave
   e' (query, adulti, filtri-hint), non include valuta e lingua. Anche i risultati vuoti restano in cache.
-- Gli orari sono locali senza fuso: il margine tra due voli (`min_hours_at_destination`) e' calcolato sugli orari
-  locali cosi' come arrivano, quindi con fusi diversi puo' essere sfasato.
+- Gli orari restano locali senza fuso ovunque, tranne nel margine tra due voli (UTC). "N notti" (`nights`), "+1 giorno",
+  filtri a fasce orarie e ordinamento per partenza usano apposta date/ore locali. Un aeroporto aggiunto a mano ad
+  `airports.json` senza `tz` torna al confronto locale.
 - Il calendario fa una richiesta sequenziale per coppia di aeroporti (con lock): con 6x6 aeroporti e' lento.
   Aeroporti non presenti nell'enum di `fli` vengono saltati in silenzio.
 - Il calendario prezzi e la ricerca sono due fonti diverse: i prezzi colorati possono non coincidere con i voli trovati.
