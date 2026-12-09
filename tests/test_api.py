@@ -228,3 +228,9 @@ def test_login_with_right_password_sets_cookie_and_grants_access(locked):
         assert r.status_code == 303
         assert app.auth.COOKIE_NAME in r.cookies or app.auth.COOKIE_NAME in c.cookies
         assert c.get("/").status_code == 200
+
+
+def test_api_me_reports_limits(client):
+    body = client.get("/api/me").json()
+    assert body["auth_required"] is False
+    assert body["max_queries"] == app.main.settings.max_queries

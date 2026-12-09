@@ -218,12 +218,16 @@ app/
   search.py     ricerca N×M, flessibilità date, cache, combinazioni A/R
   filters.py    filtri su orari, scali, prezzo, durata
   flights.py    interrogazione di Google Flights e parsing dei risultati
+  date_prices.py  prezzi per giorno del calendario
+  roundtrip.py  link di prenotazione per andata/ritorno e multi-città
   stays.py      link di ricerca per gli alloggi
+  hotel_prices.py  prezzi reali degli alloggi da Google Hotels
   auth.py       password condivisa e cookie di sessione
   cache.py      cache con scadenza
   config.py     configurazione da variabili d'ambiente
   data/airports.json   elenco aeroporti
 scripts/
+  proxmox-create-lxc.sh  crea il container LXC su Proxmox
   proxmox-create-vm.sh   crea la VM su Proxmox
   build_airports.py      rigenera airports.json
 static/         interfaccia web (HTML/CSS/JS)
@@ -237,14 +241,21 @@ Dockerfile, docker-compose.yml
 |---|---|
 | `GET /api/airports?q=...` | cerca aeroporti per codice IATA, città o nome |
 | `POST /api/search` | ricerca voli (andata, ritorno, filtri, combinazioni) |
-| `GET /api/stays?city=...&checkin=...&checkout=...` | link agli alloggi (opzionali `guests`, `max_price`, `country`) |
+| `GET /api/airports/{iata}` | un aeroporto dal codice IATA |
+| `GET /api/date-prices?origins=...&destinations=...&start=...&end=...` | prezzo minimo per giorno (calendario) |
+| `GET /api/stays?city=...&checkin=...&checkout=...` | link agli alloggi (opzionali `guests`, `max_price`, `country`, `continent`) |
+| `GET /api/stays/prices?city=...&checkin=...&checkout=...` | prezzi reali degli alloggi da Google Hotels (opzionali `guests`, `country`) |
+| `GET /api/me` | se serve la password e limite di query per ricerca |
 | `GET /healthz` | controllo di stato |
 
 ## Test
 
 ```bash
-pytest
+source .venv/bin/activate
+pytest -q
 ```
+
+Senza attivare il venv: `.venv/bin/python -m pytest -q`.
 
 ## Aggiornare gli aeroporti
 

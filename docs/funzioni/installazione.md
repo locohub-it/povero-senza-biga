@@ -14,13 +14,12 @@ Prima volta: `python3 -m venv .venv && source .venv/bin/activate && pip install 
 L'app legge variabili d'ambiente, non `.env` da sola: per questo `--env-file .env`. Senza `.env` parte lo stesso
 con i valori di default (nessuna password). Controllo di stato: `GET /healthz`.
 
-**Test** (offline, nessuna chiamata di rete). Comando verificato (106 passati):
+**Test** (offline, nessuna chiamata di rete). Comando verificato (108 passati):
 ```
 .venv/bin/python -m pytest -q
 ```
-Il `pytest` nudo, come scritto nel README, NON funziona qui: da' `ModuleNotFoundError: No module named 'app'`
-(non c'e' `pyproject.toml`/`pytest.ini`) e con il venv non attivo non e' nemmeno nel PATH. Usare `python -m pytest`
-dalla radice del repo.
+Funziona anche `pytest -q` col venv attivo: `pytest.ini` in radice imposta `pythonpath = .` e `testpaths = tests`.
+Con il venv non attivo `pytest` non e' nel PATH: usare `.venv/bin/python -m pytest`.
 
 **Docker** (`Dockerfile`, `docker-compose.yml`): immagine `python:3.12-slim`, utente non root `psb`, porta 8000
 (`PORT` per cambiarla dentro il container), healthcheck su `/healthz`. Compose legge `.env` (obbligatorio, `env_file`)
@@ -77,9 +76,8 @@ Solo Docker: `HOST_PORT` (compose), `PORT` (Dockerfile). Percorsi pubblici senza
 - Il README e' la fonte dettagliata delle tabelle di variabili dei due script Proxmox.
 
 ## Trappole note
-- `pytest` nudo fallisce: usare `python -m pytest` (vedi sopra).
+- `pytest` senza venv attivo non e' nel PATH: usare `.venv/bin/python -m pytest`.
 - Senza `--env-file .env` l'avvio locale ignora `.env`.
 - `APP_PASSWORD` vuota = sito aperto: ok in rete di casa, mai su internet.
 - `psb-update` usa `git pull --ff-only`: fallisce se nel container ci sono modifiche locali o la storia e' divergente.
-- Il README elenca in "Struttura" solo `proxmox-create-vm.sh`; esiste anche `proxmox-create-lxc.sh`.
 - Il `.dockerignore` esclude `scripts`: `build_airports.py` non e' nell'immagine Docker.

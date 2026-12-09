@@ -1,6 +1,6 @@
 # Alloggi ("Dove dormire")
 
-Ultimo controllo sul codice: 9/12/2026 (106 test pytest passano, tutti offline).
+Ultimo controllo sul codice: 9/12/2026 (108 test pytest passano, tutti offline).
 
 ## In breve
 
@@ -66,7 +66,7 @@ Con `APP_PASSWORD` impostata richiedono login come tutti gli `/api/*`.
 ## Stato e lavori aperti
 
 - Funziona: prezzi reali da Google Hotels con filtro budget, distanza dall'aeroporto, ordinamento, link ai 5 siti.
-- Coperto dai test: `parse_hotels` (anche scarto per date diverse), `build_query`, endpoint `/api/stays/prices` (200, 400, 502),
+- Coperto dai test: `parse_hotels` (anche scarto per date diverse e lettura prezzi in EUR/USD/GBP/CHF), `build_query`, endpoint `/api/stays/prices` (200, 400, 502),
   `/api/stays` (5 provider, Booking ordinato per prezzo, Airbnb stanza privata). NON coperti: `_fetch`/`search_stays` con rete,
   derivazione del continente, tutto il frontend.
 - Nessun lavoro aperto annotato nel codice.
@@ -84,8 +84,9 @@ Con `APP_PASSWORD` impostata richiedono login come tutti gli `/api/*`.
 
 ## Trappole note
 
-- `_prices` riconosce il prezzo a notte cercando il simbolo "€" nel testo: con `CURRENCY` diversa da EUR i prezzi non verrebbero
-  letti (nessuna struttura trovata). Le query inoltre sono in italiano e con `gl=it`.
+- `_prices` riconosce il prezzo a notte dal simbolo della valuta configurata (`CURRENCY_SYMBOLS`: EUR €, USD $, GBP £, CHF CHF)
+  o dal codice a 3 lettere; per una valuta non in tabella usa il codice. Testo con un'altra valuta = prezzo non letto. Le query
+  inoltre sono in italiano e con `gl=it`.
 - Il lavoro e' su strutture dati interne di Google senza nomi (liste con indici fissi: `_get(r, 6)`, `r[1]`, `r[2][0]`...):
   e' la parte piu' fragile del progetto, puo' rompersi a ogni cambio di Google. I test usano un record finto costruito a mano
   in `tests/test_hotel_prices.py`: se Google cambia, vanno aggiornati insieme al parser.
@@ -97,4 +98,3 @@ Con `APP_PASSWORD` impostata richiedono login come tutti gli `/api/*`.
 - Il budget cambia i link e il filtro ma NON rifa' la richiesta a Google Hotels: i prezzi scaricati sono quelli della prima volta.
 - Il testo "tasse incluse" nel piede del pannello e' scritto nel JS e non e' verificato dal codice del parser.
 - Booking: il parametro prezzo e' `price=EUR-min-<max>-1` (formato di Booking, il nome "min" e' fuorviante).
-- Il README elenca `/api/stays` con `guests`, `max_price`, `country` ma non `continent` ne' `/api/stays/prices`.

@@ -694,14 +694,15 @@ function estimate(s) {
   });
   return n;
 }
+let maxQueries = 48; // ripiego: il valore vero arriva da /api/me
 function updateEstimate() {
   const s = collectForm(), n = estimate(s), e = $('#estimate');
   refreshDateLabels();
   const plus = document.querySelector('.stop-sep.plus');
   if (plus) plus.disabled = legCount() >= MAX_LEGS;
   if (s.legs.some(([o, d]) => !o.length || !d.length)) { e.textContent = 'Inserisci almeno un aeroporto in ogni casella.'; e.className = 'estimate'; return; }
-  e.textContent = `~${n} ${n === 1 ? 'ricerca' : 'ricerche'} su Google Flights` + (n > 48 ? ' — troppe: riduci aeroporti o tappe.' : '');
-  e.className = 'estimate' + (n > 48 ? ' warn' : '');
+  e.textContent = `~${n} ${n === 1 ? 'ricerca' : 'ricerche'} su Google Flights` + (n > maxQueries ? ' — troppe: riduci aeroporti o tappe.' : '');
+  e.className = 'estimate' + (n > maxQueries ? ' warn' : '');
 }
 
 function buildFilters(s, dir) {
@@ -838,18 +839,15 @@ function itineraryList(title, items, thr, data, guests) {
   const list = h('div', { class: 'list' });
   const bar = h('div', { class: 'sort' }, 'Ordina:');
   const heading = h('h2');
-  const dayChip = h('button', { type: 'button', class: 'day-chip', hidden: true, title: 'Mostra tutte le date' });
   const LIMIT = 6;
   const more = h('button', { type: 'button', class: 'btn more-btn' });
-  let cur = 'price', day = null, all = false;
+  let cur = 'price', all = false;
   more.addEventListener('click', () => { all = !all; draw(); if (!all) sec.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   const draw = () => {
     list.replaceChildren();
     more.hidden = true;
-    const shown = day ? items.filter(it => dateOf(it.departure) === day) : items;
+    const shown = items;
     heading.textContent = `${title} (${shown.length})`;
-    dayChip.hidden = !day;
-    if (day) dayChip.textContent = `Solo ${fmtDate(day)} ×`;
     if (!shown.length) { list.append(h('div', { class: 'empty-state' }, 'Nessun volo trovato con questi filtri.')); return; }
     const fn = SORTS.find(s => s[0] === cur)[2];
     const sorted = shown.slice().sort(fn);
@@ -857,14 +855,12 @@ function itineraryList(title, items, thr, data, guests) {
     more.hidden = sorted.length <= LIMIT;
     more.textContent = all ? 'Mostra meno' : `Mostra tutti i ${sorted.length} voli`;
   };
-  dayChip.addEventListener('click', () => { day = null; all = false; draw(); if (sec.onDay) sec.onDay(null); });
-  sec.setDay = d => { day = d; all = false; draw(); };
   SORTS.forEach(([k, label]) => {
     const b = h('button', { type: 'button', class: k === cur ? 'on' : '' }, label);
     b.addEventListener('click', () => { cur = k; bar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); });
     bar.append(b);
   });
-  sec.append(h('div', { class: 'sec-head' }, h('div', { class: 'sec-title-row' }, heading, dayChip), bar), list, more);
+  sec.append(h('div', { class: 'sec-head' }, heading, bar), list, more);
   draw();
   return sec;
 }
@@ -944,31 +940,6 @@ function renderCombos(data, req, thr) {
   draw();
   sec.append(grid, more);
   return sec;
-}
-
-/* ---------- prezzi per giorno ---------- */
-function priceStrip(tag, days, onPick) {
-  const prices = days.map(d => d.price).filter(p => p != null);
-  const max = Math.max(...prices, 1), min = Math.min(...prices);
-  const row = h('div', { class: 'pstrip', role: 'group', 'aria-label': `Prezzi per giorno, ${tag}` });
-  let sel = null;
-  const cols = days.map(d => {
-    const has = d.price != null;
-    const pct = has ? Math.max(8, Math.round((d.price / max) * 100)) : 0;
-    const b = h('button', {
-      type: 'button', class: 'pday' + (has && d.price === min ? ' best' : '') + (has ? '' : ' none'), disabled: !has,
-      title: has ? `${fmtDate(d.date)}: da ${money(d.price)} (${d.route}, ${d.airline}) · ${d.count} voli` : `${fmtDate(d.date)}: nessun volo`,
-    },
-      h('span', { class: 'pval', text: has ? money(d.price) : '—' }),
-      h('span', { class: 'pbar-wrap' }, h('span', { class: 'pbar', style: `height:${pct}%` })),
-      h('span', { class: 'pdate', text: fmtDate(d.date) }));
-    b.addEventListener('click', () => { sel = sel === d.date ? null : d.date; mark(); onPick(sel); });
-    return [d.date, b];
-  });
-  const mark = () => cols.forEach(([dt, b]) => b.classList.toggle('on', dt === sel));
-  row.setSel = d => { sel = d; mark(); };
-  cols.forEach(([, b]) => row.append(b));
-  return h('div', { class: 'pstrip-box' }, h('div', { class: 'ptag', text: tag }), row);
 }
 
 /* ---------- alloggi ---------- */
@@ -1073,21 +1044,6 @@ function stayPanel({ city, country, checkin, checkout, guests, inner, title, air
   return panel;
 }
 
-function renderCalendar(data, req, lists) {
-  const strips = data.legs.filter(l => (l.calendar || []).length >= 2);
-  if (!strips.length) return null;
-  const sec = h('section', { class: 'calendar' },
-    h('div', { class: 'sec-head' }, h('h2', null, 'Prezzi per giorno')),
-    h('p', { class: 'hint', text: 'Prezzo più basso per ogni data, tra tutti gli aeroporti scelti. Tocca un giorno per vedere solo i voli di quella data.' }));
-  strips.forEach(l => {
-    const list = lists[l.index];
-    const strip = priceStrip(legTitle(req, l.index), l.calendar, d => list.setDay(d));
-    list.onDay = d => strip.querySelector('.pstrip').setSel(d);
-    sec.append(strip);
-  });
-  return sec;
-}
-
 /* ---------- render complessivo ---------- */
 function renderResults(data, req) {
   currency = (data.stats && data.stats.currency) || 'EUR';
@@ -1110,8 +1066,6 @@ function renderResults(data, req) {
 
   const lists = data.legs.map(l => itineraryList(n > 1 ? legTitle(req, l.index) : 'Voli', l.itineraries, thr[l.index], data, req.adults));
   if (n > 1) root.append(renderCombos(data, req, thr));
-  const calendar = renderCalendar(data, req, lists);
-  if (calendar) root.append(calendar);
   data.legs.forEach((l, i) => {
     if (!l.itineraries.length && !l.found) {
       root.append(h('div', { class: 'msg warn' }, `${legTitle(req, i)}: nessun volo trovato. Se gli aeroporti sono vicini conviene treno o bus.`));
@@ -1155,7 +1109,10 @@ function init() {
 }
 document.addEventListener('DOMContentLoaded', init);
 document.addEventListener('DOMContentLoaded', () => {
-  api('/api/me').then(m => { if (m && m.auth_required) $('#logout').hidden = false; }).catch(() => {});
+  api('/api/me').then(m => {
+    if (m && m.auth_required) $('#logout').hidden = false;
+    if (m && Number.isFinite(m.max_queries)) { maxQueries = m.max_queries; updateEstimate(); }
+  }).catch(() => {});
 });
 
 /* ---------- tema: sistema / chiaro / scuro ---------- */

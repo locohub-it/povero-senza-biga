@@ -1,6 +1,6 @@
 # Ricerca voli
 
-Ultimo controllo sul codice: 9/12/2026 (106 test pytest passano, tutti offline).
+Ultimo controllo sul codice: 9/12/2026 (108 test pytest passano, tutti offline).
 
 ## In breve
 
@@ -53,7 +53,7 @@ per giorno (`/api/date-prices`), che colora il selettore di date.
 | `GET /api/date-prices?origins=A,B&destinations=C&start=&end=&adults=` | prezzo minimo per giorno (sola andata). Max 6 codici per lato (`_codes`), 400 se codici/date non validi, 502 se `DatePricesError` |
 | `GET /api/airports?q=&limit=` | autocompletamento (codice IATA esatto, poi "inizia con" per citta'/nome, poi "contiene"; a parita' prima L, M, S) |
 | `GET /api/airports/{iata}` | un aeroporto, 404 se sconosciuto |
-| `GET /api/me`, `/healthz` | sito protetto da password? / stato |
+| `GET /api/me`, `/healthz` | `{auth_required, max_queries}` (limite query da `MAX_QUERIES`, usato dal frontend) / stato |
 
 Con `APP_PASSWORD` impostata tutti gli `/api/*` chiedono login (401), eccetto `/healthz`.
 
@@ -85,18 +85,17 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
   copre 2 mesi), `paintPrices` colora verde/grigio/arancio per terzili.
 - Filtri: `filterPanel(dir, title)` uno per volo; `buildFilters` li converte (ore -> minuti per scalo e durata).
 - Invio: `collectForm`, `onSubmit` (valida, salva in `localStorage` chiave `psb_form` versione `v: 3`, `migrateForm`
-  converte i formati vecchi), POST `/api/search`. `estimate` mostra "~N ricerche" (avviso oltre 48, numero scritto nel JS).
+  converte i formati vecchi), POST `/api/search`. `estimate` mostra "~N ricerche" (avviso oltre `maxQueries`, letto da `GET /api/me` all'avvio; ripiego 48 se la chiamata fallisce).
 - Risultati: `renderResults`, `renderCombos` ("Migliori combinazioni"), `itineraryList` (6 voli, poi "mostra tutti";
   ordinamenti prezzo/durata/partenza/scalo piu' lungo), `itineraryRow`, `layoverBadges` (badge "citta' gratis" se
-  scalo >= soglia), `priceStrip` (grafico prezzi per giorno), `renderCalendar`.
+  scalo >= soglia).
 
 ## Stato e lavori aperti
 
 - Funziona: multi-aeroporto, tappe fino a 5, A/R con calendario prezzi, filtri per volo, prezzo massimo dell'intero viaggio,
   combinazioni con link di prenotazione, retry e diagnosi degli errori di Google.
 - Il frontend manda sempre `flex_days: 0` (menu "Flessibilita'" tolto): il backend sa ancora fare +-1..3 giorni
-  (`flex_days`, testato) ma nessuno lo usa. Di conseguenza `legs[].calendar` ha 1 solo giorno e `renderCalendar`
-  (che richiede >= 2 giorni) non mostra mai la sezione "Prezzi per giorno": e' codice dormiente.
+  (`flex_days`, `legs[].calendar`, testati) ma nessuno lo usa. Il frontend non ha piu' la sezione "Prezzi per giorno" ne' il filtro per giorno.
 - `FiltersIn.max_price` (prezzo massimo per singolo volo) esiste nell'API ma l'interfaccia non lo invia: usa solo
   `max_total_price`.
 - Nessun test sul JavaScript. Non coperti dai test: `search_one_way` e `fetch_date_prices` con rete vera,
@@ -129,6 +128,3 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
   Aeroporti non presenti nell'enum di `fli` vengono saltati in silenzio.
 - Il calendario prezzi e la ricerca sono due fonti diverse: i prezzi colorati possono non coincidere con i voli trovati.
 - I voli con `price = None` non entrano nelle combinazioni e un filtro prezzo li scarta.
-- Il limite di 48 query e' scritto due volte (`config.py` e testo di `updateEstimate` in `app.js`): se si cambia, cambiare entrambi.
-- Il README non cita `date_prices.py`, `roundtrip.py`, `hotel_prices.py` nella struttura ne' gli endpoint
-  `/api/date-prices`, `/api/airports/{iata}`, `/api/stays/prices`, `/api/me`.

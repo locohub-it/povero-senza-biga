@@ -29,6 +29,9 @@ MONTHS_IT = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "lugl
 # "ostelli" aggiunge altre strutture, ma con alcune città italiane non restituisce nulla.
 QUERIES = ["hotel economici {city}", "ostelli {city}"]
 
+# simbolo con cui Google scrive i prezzi, per valuta (si accetta anche il codice a 3 lettere)
+CURRENCY_SYMBOLS = {"EUR": "€", "USD": "$", "GBP": "£", "CHF": "CHF"}
+
 _cache = TTLCache(6 * 60 * 60, max_items=300)
 
 
@@ -85,6 +88,11 @@ def _stay_dates(block) -> tuple[date, date] | None:
     return date(y1, m1, d1), date(y2, m2, d2)
 
 
+def _is_price_text(text: str) -> bool:
+    code = settings.currency.upper()
+    return CURRENCY_SYMBOLS.get(code, code) in text or code in text
+
+
 def _prices(block) -> tuple[float | None, float | None]:
     """(prezzo per notte, totale) cercati nel blocco offerte della struttura."""
     nightly = total = None
@@ -93,7 +101,7 @@ def _prices(block) -> tuple[float | None, float | None]:
         nonlocal nightly, total
         if isinstance(x, list):
             # ["52 €", null, 52.11, null, 52]
-            if (nightly is None and len(x) >= 5 and isinstance(x[0], str) and "€" in x[0]
+            if (nightly is None and len(x) >= 5 and isinstance(x[0], str) and _is_price_text(x[0])
                     and isinstance(x[2], (int, float)) and x[2] > 0):
                 nightly = float(x[2])
             # [..., [[a,m,g],[a,m,g],notti,ospiti], ["365 €"], ...]: il totale segue le date

@@ -229,8 +229,8 @@ def api_stays(
 
 @app.get("/api/me")
 def api_me():
-    """Dice al frontend se il sito è protetto da password (per mostrare «Esci»)."""
-    return {"auth_required": bool(settings.app_password)}
+    """Dice al frontend se il sito è protetto da password (per mostrare «Esci») e il limite di query per ricerca."""
+    return {"auth_required": bool(settings.app_password), "max_queries": settings.max_queries}
 
 
 @app.get("/healthz")
