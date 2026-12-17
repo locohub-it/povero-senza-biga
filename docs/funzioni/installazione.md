@@ -44,8 +44,6 @@ comando `/usr/local/bin/psb-update`. Variabili utili: `CTID`, `CT_NAME`, `STORAG
 **COME SI AGGIORNA LXC 104 dopo una modifica**
 1. Committare e fare push su `origin/main` (il container fa `git pull` da GitHub, non vede il Mac). Decide il coordinatore.
 2. Sull'host Proxmox (come root): `pct exec 104 -- /usr/local/bin/psb-update`
-   Oppure, una volta sola, `scripts/psb-autoupdate-setup.sh` (comando nel file): un timer nel container controlla GitHub ogni 2
-   minuti e lancia `psb-update` solo se c'e' un commit nuovo. Da li' in poi basta il push.
    (fa `git pull --ff-only` come utente `psb`, `pip install -r requirements.txt`, `systemctl restart povero-senza-biga`,
    poi stampa l'ultimo commit). Dentro il container basta `psb-update`.
 3. Controllo: `http://192.168.0.78:8000/healthz` risponde, e il commit stampato e' quello atteso.
