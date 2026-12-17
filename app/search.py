@@ -169,22 +169,34 @@ def build_chains(legs: list[list[Itinerary]], min_gap_hours: int, limit: int, po
         if not chains:
             return []
 
+    return [chain_summary(chain, total, adults) for total, chain in chains[:limit]]
+
+
+def chain_summary(chain: list[Itinerary], total: int | None, adults: int = 1) -> dict:
+    """Totale, notti, aeroporti, compagnia e link di prenotazione di una sequenza di voli."""
+    nights = [
+        (datetime.fromisoformat(b.departure).date() - datetime.fromisoformat(a.arrival).date()).days
+        for a, b in zip(chain, chain[1:])
+    ]
+    return {
+        "total": total,
+        "keys": [it.key for it in chain],
+        "nights": nights,
+        "same_airport_connections": [a.destination == b.origin for a, b in zip(chain, chain[1:])],
+        "returns_home": chain[-1].destination == chain[0].origin,
+        "same_airline": same_carrier_chain(chain) is not None,
+        "links": chain_links(chain, adults),
+    }
+
+
+def chain_problems(chain: list[Itinerary], min_gap_hours: int) -> list[str]:
+    """Avvisi per una sequenza scelta a mano: voli che non si incastrano o margine troppo corto."""
     out = []
-    for total, chain in chains[:limit]:
-        nights = [
-            (datetime.fromisoformat(b.departure).date() - datetime.fromisoformat(a.arrival).date()).days
-            for a, b in zip(chain, chain[1:])
-        ]
-        connections = [a.destination == b.origin for a, b in zip(chain, chain[1:])]
-        out.append({
-            "total": total,
-            "keys": [it.key for it in chain],
-            "nights": nights,
-            "same_airport_connections": connections,
-            "returns_home": chain[-1].destination == chain[0].origin,
-            "same_airline": same_carrier_chain(chain) is not None,
-            "links": chain_links(chain, adults),
-        })
+    for i, (a, b) in enumerate(zip(chain, chain[1:]), start=1):
+        if not enough_gap(a.arrival, a.destination, b.departure, b.origin, timedelta(0)):
+            out.append(f"Il volo {i + 1} parte prima che il volo {i} sia arrivato.")
+        elif not enough_gap(a.arrival, a.destination, b.departure, b.origin, timedelta(hours=min_gap_hours)):
+            out.append(f"Tra il volo {i} e il volo {i + 1} c'è meno di {min_gap_hours} ore a destinazione.")
     return out
 
 

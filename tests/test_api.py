@@ -234,3 +234,36 @@ def test_api_me_reports_limits(client):
     body = client.get("/api/me").json()
     assert body["auth_required"] is False
     assert body["max_queries"] == app.main.settings.max_queries
+
+
+# ---------- combinazione scelta a mano ----------
+
+def _flight(origin, destination, dep, arr, price):
+    seg = {"origin": origin, "origin_name": origin, "destination": destination, "destination_name": destination,
+           "departure": dep, "arrival": arr, "duration": 120, "flight_number": "FR100", "airline": "Ryanair", "aircraft": ""}
+    return {"origin": origin, "destination": destination, "date": dep[:10], "price": price, "currency": "EUR",
+            "airlines": ["Ryanair"], "segments": [seg], "layovers": [], "duration": 120, "booking_url": "",
+            "stops": 0, "key": "x", "max_layover": 0}
+
+
+def test_combine_builds_total_nights_and_links(client):
+    r = client.post("/api/combine", json={"itineraries": [
+        _flight("BRI", "BGY", "2026-12-15T09:00", "2026-12-15T11:00", 30),
+        _flight("BGY", "BRI", "2026-12-18T20:00", "2026-12-18T22:00", 45)]})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["total"] == 75 and body["nights"] == [3] and body["returns_home"] is True
+    assert body["problems"] == [] and body["links"]
+
+
+def test_combine_warns_when_flights_do_not_fit(client):
+    r = client.post("/api/combine", json={"itineraries": [
+        _flight("BRI", "BGY", "2026-12-15T09:00", "2026-12-15T11:00", 30),
+        _flight("BGY", "BRI", "2026-12-15T10:00", "2026-12-15T12:00", 45)]})
+    assert r.status_code == 200
+    assert "prima" in r.json()["problems"][0]
+
+
+def test_combine_needs_two_flights_and_valid_data(client):
+    assert client.post("/api/combine", json={"itineraries": [_flight("BRI", "BGY", "2026-12-15T09:00", "2026-12-15T11:00", 30)]}).status_code == 422
+    assert client.post("/api/combine", json={"itineraries": [{"origin": "BRI"}, {"origin": "BGY"}]}).status_code == 400

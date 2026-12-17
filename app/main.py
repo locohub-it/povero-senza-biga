@@ -19,7 +19,8 @@ from .config import settings
 from .date_prices import DatePricesError, fetch_date_prices
 from .hotel_prices import HotelSearchError, search_stays
 from .filters import FlightFilters, parse_hhmm
-from .search import MAX_TRIP_LEGS, SearchRequest, TooManyQueries, TripLeg, run_search
+from .flights import Itinerary
+from .search import MAX_TRIP_LEGS, SearchRequest, TooManyQueries, TripLeg, chain_problems, chain_summary, run_search
 from .stays import stay_links
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -167,6 +168,28 @@ def _codes(raw: str) -> list[str]:
         if len(c) == 3 and c.isalpha() and c not in out:
             out.append(c)
     return out[:6]
+
+
+class CombineIn(BaseModel):
+    itineraries: list[dict] = Field(..., min_length=2, max_length=MAX_TRIP_LEGS, description="un volo per tappa, come arrivati da /api/search")
+    adults: int = Field(1, ge=1, le=9)
+    min_hours_at_destination: int = Field(3, ge=0, le=72)
+
+
+@app.post("/api/combine")
+def api_combine(body: CombineIn):
+    """Combinazione scelta a mano: totale, notti, link di prenotazione e avvisi se i voli non si incastrano."""
+    try:
+        chain = [Itinerary.from_dict(d) for d in body.itineraries]
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "voli non validi")
+    if any(not it.segments for it in chain):
+        raise HTTPException(400, "voli non validi")
+    prices = [it.price for it in chain]
+    total = None if any(p is None for p in prices) else sum(prices)
+    result = chain_summary(chain, total, body.adults)
+    result["problems"] = chain_problems(chain, body.min_hours_at_destination)
+    return result
 
 
 @app.get("/api/date-prices")

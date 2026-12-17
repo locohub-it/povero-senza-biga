@@ -54,6 +54,7 @@ per giorno (`/api/date-prices`), che colora il selettore di date.
 | Endpoint | Cosa fa |
 |---|---|
 | `POST /api/search` | ricerca completa (body `SearchIn`); 422 se troppe query, 400 per dati non validi |
+| `POST /api/combine` | combinazione scelta a mano: body `{itineraries: [un volo per tappa, come da /api/search], adults, min_hours_at_destination}` (2-5 voli); risponde come una combinazione (`total`, `nights`, `links`...) piu' `problems` (avvisi se i voli non si incastrano o il margine e' corto: la mostra comunque). 400 se i voli non sono validi |
 | `GET /api/date-prices?origins=A,B&destinations=C&start=&end=&adults=` | prezzo minimo per giorno (sola andata). Max 6 codici per lato (`_codes`), 400 se codici/date non validi, 502 se `DatePricesError` |
 | `GET /api/airports?q=&limit=` | autocompletamento (codice IATA esatto, poi "inizia con" per citta'/nome, poi "contiene"; a parita' prima L, M, S) |
 | `GET /api/airports/{iata}` | un aeroporto, 404 se sconosciuto |
@@ -90,7 +91,7 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
 - Filtri: `filterPanel(dir, title)` uno per volo; `buildFilters` li converte (ore -> minuti per scalo e durata).
 - Invio: `collectForm`, `onSubmit` (valida, salva in `localStorage` chiave `psb_form` versione `v: 3`, `migrateForm`
   converte i formati vecchi), POST `/api/search`. `estimate` mostra "~N ricerche" (avviso oltre `maxQueries`, letto da `GET /api/me` all'avvio; ripiego 48 se la chiamata fallisce).
-- Risultati: `renderResults`, `renderCombos` ("Migliori combinazioni"), `itineraryList` (6 voli, poi "mostra tutti";
+- Risultati, in ordine: liste dei voli (con piu' tappe ogni volo ha il pulsante "Scegli"), "La tua combinazione" (`mineBox`: quando c'e' un volo per tappa chiama `/api/combine`), "Migliori combinazioni" automatiche (`renderCombos`, pulsante "Usa questi voli" che seleziona i loro voli), poi "Dove dormire". `comboCard` disegna ogni scheda. Il volo scelto resta visibile anche oltre i primi 6. `itineraryList` (6 voli, poi "mostra tutti";
   ordinamenti prezzo/durata/partenza/scalo piu' lungo), `itineraryRow`, `layoverBadges` (badge "citta' gratis" se
   scalo >= soglia).
 
@@ -114,7 +115,7 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
 - "Arrivo entro X" senza "dalle" esclude gli arrivi prima delle 05:00 (`EARLIEST_SENSIBLE_ARRIVAL`).
 - Il prezzo massimo del viaggio scarta anche i singoli voli che da soli lo superano; se nessuna combinazione ci sta,
   `stats.cheapest_over_budget` dice quanto costa la piu' economica.
-- Il frontend non ricalcola nulla di ricerca: mostra cio' che manda il backend. Le chiavi `localStorage` sono
+- Il frontend non ricalcola nulla di ricerca: mostra cio' che manda il backend (anche la combinazione scelta a mano passa da `/api/combine`). Le chiavi `localStorage` sono
   `psb_form`, `psb_budget`, `psb-theme`: cambiare il formato di `psb_form` richiede di aggiornare `migrateForm`.
 - Prezzi indicativi: si prenota sempre sul sito della compagnia o su Google Flights.
 

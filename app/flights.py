@@ -97,6 +97,17 @@ class Itinerary:
     def key(self) -> str:
         return "|".join(f"{s.flight_number}@{s.departure}" for s in self.segments)
 
+    @classmethod
+    def from_dict(cls, d: dict) -> "Itinerary":
+        """Ricostruisce un volo da quello che `to_dict` ha mandato al frontend (campi in più ignorati)."""
+        return cls(
+            origin=d["origin"], destination=d["destination"], date=d["date"], price=d.get("price"),
+            currency=d.get("currency", ""), airlines=list(d.get("airlines") or []),
+            segments=[Segment(**{f: s[f] for f in Segment.__dataclass_fields__}) for s in d["segments"]],
+            layovers=[Layover(**{f: l[f] for f in Layover.__dataclass_fields__}) for l in d.get("layovers") or []],
+            duration=d.get("duration", 0), booking_url=d.get("booking_url", ""),
+        )
+
     def to_dict(self) -> dict:
         d = asdict(self)
         d.update(

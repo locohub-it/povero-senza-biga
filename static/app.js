@@ -786,10 +786,11 @@ function layoverBadges(it, thr, data, opts) {
 }
 const stopsTxt = it => it.stops === 0 ? 'diretto' : it.stops === 1 ? '1 scalo' : it.stops + ' scali';
 
-function itineraryRow(it, thr, data, guests) {
+function itineraryRow(it, thr, data, guests, sel) {
   const route = `${it.origin} ${airportInfo(data, it.origin).city} → ${it.destination} ${airportInfo(data, it.destination).city}`;
   const pd = plusDay(it);
   const det = h('details', { class: 'it' });
+  det.dataset.key = it.key;
   const slot = h('div', { class: 'stay-slot' });
   const stayOpened = new Set();
   const onStay = l => {
@@ -810,7 +811,8 @@ function itineraryRow(it, thr, data, guests) {
     h('div', { class: 'it-meta' },
       `${fmtDur(it.duration)} · ${(it.airlines || []).join(', ') || '—'} · `,
       h('span', { class: 'badge' + (it.stops === 0 ? ' direct' : '') }, stopsTxt(it)), ' ',
-      layoverBadges(it, thr, data, { onStay })));
+      layoverBadges(it, thr, data, { onStay })),
+    sel ? h('button', { type: 'button', class: 'pick-btn', onclick: e => { e.preventDefault(); e.stopPropagation(); sel.toggle(it); } }) : null);
   const detail = h('div', { class: 'it-detail' });
   it.segments.forEach((sg, i) => {
     detail.append(h('div', { class: 'seg' },
@@ -834,7 +836,7 @@ const SORTS = [
   ['layover', 'Scalo più lungo', (a, b) => (b.max_layover || 0) - (a.max_layover || 0)],
 ];
 
-function itineraryList(title, items, thr, data, guests) {
+function itineraryList(title, items, thr, data, guests, sel) {
   const sec = h('section');
   const list = h('div', { class: 'list' });
   const bar = h('div', { class: 'sort' }, 'Ordina:');
@@ -851,17 +853,33 @@ function itineraryList(title, items, thr, data, guests) {
     if (!shown.length) { list.append(h('div', { class: 'empty-state' }, 'Nessun volo trovato con questi filtri.')); return; }
     const fn = SORTS.find(s => s[0] === cur)[2];
     const sorted = shown.slice().sort(fn);
-    (all ? sorted : sorted.slice(0, LIMIT)).forEach(it => list.append(itineraryRow(it, thr, data, guests)));
+    let visible = all ? sorted : sorted.slice(0, LIMIT);
+    const picked = sel && sel.get();
+    if (picked && !visible.some(x => x.key === picked)) visible = visible.concat(sorted.filter(x => x.key === picked)); // il volo scelto resta sempre visibile
+    visible.forEach(it => list.append(itineraryRow(it, thr, data, guests, sel)));
     more.hidden = sorted.length <= LIMIT;
     more.textContent = all ? 'Mostra meno' : `Mostra tutti i ${sorted.length} voli`;
+    sync();
+  };
+  const sync = () => {
+    if (!sel) return;
+    const k = sel.get();
+    list.querySelectorAll('details.it').forEach(d => {
+      const on = d.dataset.key === k;
+      d.classList.toggle('picked', on);
+      const b = d.querySelector('.pick-btn');
+      if (b) { b.textContent = on ? '✓ Scelto' : 'Scegli'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    });
   };
   SORTS.forEach(([k, label]) => {
     const b = h('button', { type: 'button', class: k === cur ? 'on' : '' }, label);
     b.addEventListener('click', () => { cur = k; bar.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); draw(); });
     bar.append(b);
   });
-  sec.append(h('div', { class: 'sec-head' }, heading, bar), list, more);
+  sec.append(h('div', { class: 'sec-head' }, heading, bar),
+    sel ? h('div', { class: 'hint pick-hint', text: 'Tocca «Scegli» sul volo che ti interessa: sotto compare la tua combinazione.' }) : null, list, more);
   draw();
+  sec.sync = sync;
   return sec;
 }
 
@@ -885,11 +903,73 @@ function legTitle(req, i) {
   return `Volo ${i + 1} · ${route}`;
 }
 
-function renderCombos(data, req, thr) {
+function isRound(req) {
+  return req.legs.length === 2 && req.legs[1].destinations.every(x => req.legs[0].origins.includes(x));
+}
+
+// scheda di una combinazione (automatica o scelta a mano): totale, voli, link di prenotazione
+function comboCard(c, its, { req, thr, data, onUse }) {
+  const n = its.length, round = isRound(req);
+  const tagOf = i => round ? (i === 0 ? 'Andata' : 'Ritorno') : `Volo ${i + 1}`;
+  const diff = c.same_airport_connections.some(x => !x) || (round && !c.returns_home);
+  const nightsTxt = c.nights.length === 1
+    ? `${c.nights[0]} ${c.nights[0] === 1 ? 'notte' : 'notti'}`
+    : c.nights.map((x, i) => `${x} ${x === 1 ? 'notte' : 'notti'} a ${airportInfo(data, its[i].destination).city}`).join(' · ');
+  return h('div', { class: 'combo' },
+    h('div', { class: 'combo-top' },
+      h('span', { class: 'total', text: c.total == null ? '—' : money(c.total) }),
+      h('span', null, h('span', { class: 'badge', text: nightsTxt }), ' ',
+        diff ? h('span', { class: 'badge diff', text: 'aeroporti diversi' }) : null)),
+    its.map((it, i) => comboLeg(tagOf(i), it, thr[i], data)),
+    h('div', { class: 'clinks' },
+      its.map((it, i) => it.booking_url ? h('a', { class: 'btn', href: it.booking_url, target: '_blank', rel: 'noopener noreferrer' }, round ? `Prenota ${tagOf(i).toLowerCase()}` : `Prenota volo ${i + 1}`) : null)),
+    (c.links && c.links.length) ? h('div', { class: 'clinks rt' },
+      h('span', { class: 'rt-label', text: c.same_airline
+        ? (n === 2 ? 'Stessa compagnia, stessi aeroporti: puoi prenotare insieme' : 'Stessa compagnia, tappe collegate: puoi prenotare insieme')
+        : (n === 2 ? 'Stessi aeroporti: confronta il prezzo A/R' : 'Tappe collegate: confronta il prezzo multi-città') }),
+      c.links.map(l => h('a', { class: 'btn fill', href: l.url, target: '_blank', rel: 'noopener noreferrer' }, l.label))) : null,
+    onUse ? h('div', { class: 'clinks' }, h('button', { type: 'button', class: 'btn small', onclick: onUse }, 'Usa questi voli')) : null);
+}
+
+// «La tua combinazione»: si costruisce scegliendo un volo per tappa
+function mineBox(req, thr, data, picks) {
+  const sec = h('section', { class: 'mine' });
+  let seq = 0;
+  const update = async (scroll) => {
+    const my = ++seq;
+    const done = picks.filter(Boolean);
+    sec.replaceChildren(h('div', { class: 'sec-head' }, h('h2', null, 'La tua combinazione')));
+    if (done.length < picks.length) {
+      const missing = picks.map((p, i) => p ? null : legTitle(req, i).split(' · ')[0]).filter(Boolean);
+      sec.append(h('div', { class: 'empty-state' }, done.length
+        ? `Scelti ${done.length} voli su ${picks.length}: manca ${missing.join(', ')}.`
+        : 'Scegli un volo per ogni tappa nelle liste qui sopra: la combinazione compare qui.'));
+      return;
+    }
+    const wait = h('div', { class: 'empty-state', text: 'Calcolo la combinazione…' });
+    sec.append(wait);
+    try {
+      const c = await api('/api/combine', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ itineraries: picks, adults: req.adults, min_hours_at_destination: req.min_hours_at_destination }) });
+      if (my !== seq) return;
+      wait.remove();
+      if (c.problems && c.problems.length) sec.append(h('div', { class: 'msg warn' }, c.problems.map(t => h('div', { text: t }))));
+      sec.append(h('div', { class: 'combos single' }, comboCard(c, picks, { req, thr, data })));
+      if (scroll) sec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (e) {
+      if (my !== seq) return;
+      wait.replaceWith(h('div', { class: 'msg warn', text: 'Non riesco a calcolare la combinazione: ' + (e.message || e) }));
+    }
+  };
+  sec.update = update;
+  update(false);
+  return sec;
+}
+
+function renderCombos(data, req, thr, onUse) {
   const maps = data.legs.map(l => new Map(l.itineraries.map(i => [i.key, i])));
   const combos = (data.combos || []).filter(c => c.keys.every((k, i) => maps[i] && maps[i].has(k)));
-  const n = data.legs.length;
-  const round = n === 2 && req.legs[1].destinations.every(x => req.legs[0].origins.includes(x));
+  const round = isRound(req);
   const sec = h('section', null, h('div', { class: 'sec-head' }, h('h2', null, round ? 'Migliori combinazioni A/R' : 'Migliori combinazioni del viaggio')));
   if (!combos.length) {
     const empty = data.legs.filter(l => !l.itineraries.length).map(l => `volo ${l.index + 1}`);
@@ -906,32 +986,11 @@ function renderCombos(data, req, thr) {
   const grid = h('div', { class: 'combos' });
   const more = h('button', { type: 'button', class: 'btn', style: 'margin-top:8px' });
   let shown = 6;
-  const tagOf = i => round ? (i === 0 ? 'Andata' : 'Ritorno') : `Volo ${i + 1}`;
   const draw = () => {
     grid.replaceChildren();
     combos.slice(0, shown).forEach(c => {
       const its = c.keys.map((k, i) => maps[i].get(k));
-      const diff = c.same_airport_connections.some(x => !x) || (round && !c.returns_home);
-      const nightsTxt = c.nights.length === 1
-        ? `${c.nights[0]} ${c.nights[0] === 1 ? 'notte' : 'notti'}`
-        : c.nights.map((x, i) => `${x} ${x === 1 ? 'notte' : 'notti'} a ${airportInfo(data, its[i].destination).city}`).join(' · ');
-      const legsEls = [];
-      its.forEach((it, i) => {
-        legsEls.push(comboLeg(tagOf(i), it, thr[i], data));
-      });
-      grid.append(h('div', { class: 'combo' },
-        h('div', { class: 'combo-top' },
-          h('span', { class: 'total', text: money(c.total) }),
-          h('span', null, h('span', { class: 'badge', text: nightsTxt }), ' ',
-            diff ? h('span', { class: 'badge diff', text: 'aeroporti diversi' }) : null)),
-        legsEls,
-        h('div', { class: 'clinks' },
-          its.map((it, i) => it.booking_url ? h('a', { class: 'btn', href: it.booking_url, target: '_blank', rel: 'noopener noreferrer' }, round ? `Prenota ${tagOf(i).toLowerCase()}` : `Prenota volo ${i + 1}`) : null)),
-        (c.links && c.links.length) ? h('div', { class: 'clinks rt' },
-          h('span', { class: 'rt-label', text: c.same_airline
-            ? (n === 2 ? 'Stessa compagnia, stessi aeroporti: puoi prenotare insieme' : 'Stessa compagnia, tappe collegate: puoi prenotare insieme')
-            : (n === 2 ? 'Stessi aeroporti: confronta il prezzo A/R' : 'Tappe collegate: confronta il prezzo multi-città') }),
-          c.links.map(l => h('a', { class: 'btn fill', href: l.url, target: '_blank', rel: 'noopener noreferrer' }, l.label))) : null));
+      grid.append(comboCard(c, its, { req, thr, data, onUse: () => onUse(its) }));
     });
     more.hidden = combos.length <= shown;
     more.textContent = `Mostra tutte le ${combos.length} combinazioni`;
@@ -1064,14 +1123,34 @@ function renderResults(data, req) {
     root.append(h('div', { class: 'msg warn' }, `Alcune ricerche sono fallite (${data.errors.length}); i risultati potrebbero essere incompleti:`, ul));
   }
 
-  const lists = data.legs.map(l => itineraryList(n > 1 ? legTitle(req, l.index) : 'Voli', l.itineraries, thr[l.index], data, req.adults));
-  if (n > 1) root.append(renderCombos(data, req, thr));
+  // scelta a mano: un volo per tappa, poi «La tua combinazione» si costruisce da sola
+  const multi = n > 1;
+  const picks = Array(n).fill(null);
+  let mine = null, lists = [];
+  const choose = (i, it) => {
+    const same = picks[i] && picks[i].key === it.key;
+    picks[i] = same ? null : it;
+    lists.forEach(x => x.sync());
+    mine.update(!same && picks.every(Boolean));
+  };
+  lists = data.legs.map(l => itineraryList(multi ? legTitle(req, l.index) : 'Voli', l.itineraries, thr[l.index], data, req.adults,
+    multi ? { get: () => picks[l.index] && picks[l.index].key, toggle: it => choose(l.index, it) } : null));
   data.legs.forEach((l, i) => {
     if (!l.itineraries.length && !l.found) {
       root.append(h('div', { class: 'msg warn' }, `${legTitle(req, i)}: nessun volo trovato. Se gli aeroporti sono vicini conviene treno o bus.`));
     }
     root.append(lists[i]);
   });
+  if (multi) {
+    mine = mineBox(req, thr, data, picks);
+    root.append(mine);
+    root.append(renderCombos(data, req, thr, its => {
+      its.forEach((it, i) => { picks[i] = it; });
+      lists.forEach(x => x.sync());
+      mine.update(true);
+      mine.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+  }
 
   // alloggi: in ogni tappa intermedia, dall'arrivo alla partenza successiva
   const stays = h('section', { class: 'stays' }, h('div', { class: 'sec-head' }, h('h2', null, 'Dove dormire')));

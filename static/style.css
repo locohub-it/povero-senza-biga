@@ -496,3 +496,14 @@ dialog.confirm p { margin: 0 0 18px; font-size: 1.02rem; font-weight: 600; }
 .tclear { flex: none; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--muted); font-size: 1.1rem; line-height: 1; padding: 0; cursor: pointer; }
 .tclear:hover { color: var(--bad); border-color: var(--bad); }
 .tclear[hidden] { display: none; }
+
+/* ---------- scelta dei voli a mano ---------- */
+details.it > summary { position: relative; }
+.pick-btn { position: absolute; top: 8px; right: 8px; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 999px; padding: 2px 11px; font-size: .78rem; font-weight: 600; }
+.pick-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+details.it:has(.pick-btn) > summary { padding-right: 86px; }
+details.it.picked { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.pick-hint { margin: 0 0 6px; }
+.mine { scroll-margin-top: 12px; }
+.combos.single { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 760px) { .combos.single { max-width: 560px; } }
