@@ -199,7 +199,13 @@ async def api_date_prices(
     start: str,
     end: str,
     adults: int = Query(1, ge=1, le=9),
+    depart_from: str | None = None,
+    depart_to: str | None = None,
+    arrive_from: str | None = None,
+    arrive_to: str | None = None,
+    max_stops: int | None = Query(None, ge=0, le=3),
 ):
+    """Prezzo minimo per giorno. Con fasce orarie / scali massimi indicati, solo i voli che le rispettano."""
     o, d = _codes(origins), _codes(destinations)
     if not o or not d:
         raise HTTPException(400, "aeroporti non validi")
@@ -208,7 +214,12 @@ async def api_date_prices(
     except ValueError:
         raise HTTPException(400, "date non valide")
     try:
-        prices = await asyncio.to_thread(fetch_date_prices, o, d, start, end, adults)
+        hints = FiltersIn(depart_from=depart_from, depart_to=depart_to, arrive_from=arrive_from,
+                          arrive_to=arrive_to, max_stops=max_stops).to_filters().google_hints()
+    except ValueError:
+        raise HTTPException(400, "orari non validi")
+    try:
+        prices = await asyncio.to_thread(fetch_date_prices, o, d, start, end, adults, hints)
     except DatePricesError as exc:
         raise HTTPException(502, f"prezzi del calendario non disponibili: {exc}")
     return {"prices": prices, "currency": settings.currency}

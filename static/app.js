@@ -199,13 +199,14 @@ const iso = (y, m, d) => `${y}-${String(m + 1).padStart(2, '0')}-${String(d).pad
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const addMonth = (y, m, k) => { const t = y * 12 + m + k; return [Math.floor(t / 12), t % 12]; };
 
-function monthPrices(origins, dests, y, m, adults) {
-  // una richiesta copre il mese indicato e il successivo (max 61 giorni)
-  const key = `${origins.join(',')}>${dests.join(',')}|${iso(y, m, 1).slice(0, 7)}|${adults}`;
+function monthPrices(origins, dests, y, m, adults, extra) {
+  // una richiesta copre il mese indicato e il successivo (max 61 giorni); extra = fasce orarie e scali del volo
+  const ex = new URLSearchParams(extra || {}).toString();
+  const key = `${origins.join(',')}>${dests.join(',')}|${iso(y, m, 1).slice(0, 7)}|${adults}|${ex}`;
   if (!priceCache.has(key)) {
     const start = iso(y, m, 1);
     const end = new Date(Date.UTC(y, m + 2, 0)).toISOString().slice(0, 10);
-    const q = new URLSearchParams({ origins: origins.join(','), destinations: dests.join(','), start, end, adults: String(adults) });
+    const q = new URLSearchParams({ origins: origins.join(','), destinations: dests.join(','), start, end, adults: String(adults), ...(extra || {}) });
     priceCache.set(key, api('/api/date-prices?' + q).catch(e => { priceCache.delete(key); throw e; }));
   }
   return priceCache.get(key);
@@ -263,7 +264,7 @@ const legend = () => h('div', { class: 'dp-legend' },
 
 /* calendario: mostra `count` mesi da (y, m), carica i prezzi della tratta e li colora */
 function renderCalendar2(pop, { y, m, count, min, marks, onPick, route, onNav, title }) {
-  const [origins, dests] = route;
+  const [origins, dests, extra] = route;
   const canPrice = origins.length && dests.length;
   const months = [];
   for (let k = 0; k < count; k++) { const [yy, mm] = addMonth(y, m, k); months.push(monthGrid(yy, mm, { min, marks, onPick })); }
@@ -273,7 +274,7 @@ function renderCalendar2(pop, { y, m, count, min, marks, onPick, route, onNav, t
     title || null,
     h('div', { class: 'dp-head' },
       h('button', { type: 'button', class: 'dp-nav', 'aria-label': 'Mese precedente', disabled: !prevOk, onclick: () => onNav(-1) }, '‹'),
-      h('div', { class: 'dp-route hint', text: canPrice ? `${origins.join('/')} → ${dests.join('/')} · prezzi sola andata` : '' }),
+      h('div', { class: 'dp-route hint', text: canPrice ? `${origins.join('/')} → ${dests.join('/')} · prezzi sola andata` + (extra && Object.keys(extra).length ? ' con i filtri di questo volo' : '') : '' }),
       h('button', { type: 'button', class: 'dp-nav', 'aria-label': 'Mese successivo', onclick: () => onNav(1) }, '›')),
     h('div', { class: 'dp-months' }, months.map(x => x.el)),
     legend(),
@@ -283,7 +284,7 @@ function renderCalendar2(pop, { y, m, count, min, marks, onPick, route, onNav, t
   pop.dataset.token = token;
   // ogni richiesta copre 2 mesi: bastano richieste ai mesi pari dell'intervallo
   const reqs = [];
-  for (let k = 0; k < count; k += 2) { const [yy, mm] = addMonth(y, m, k); reqs.push(monthPrices(origins, dests, yy, mm, curAdults())); }
+  for (let k = 0; k < count; k += 2) { const [yy, mm] = addMonth(y, m, k); reqs.push(monthPrices(origins, dests, yy, mm, curAdults(), extra)); }
   Promise.all(reqs).then(list => {
     if (pop.dataset.token !== token || !pop.isConnected) return;
     const prices = Object.assign({}, ...list.map(r => (r && r.prices) || {}));
@@ -411,6 +412,16 @@ let stopSeq = 0;
 let pendingDates = null; // date riallineate dopo aver aggiunto/tolto caselle
 const curDates = () => dateInputs.map(i => i.value);
 
+// rotta di un volo per il calendario: aeroporti + orari e scali scelti nei filtri di quel volo
+function calRoute(i) {
+  const [o, d] = legsCodes()[i] || [[], []];
+  const extra = {};
+  ['depart_from', 'depart_to', 'arrive_from', 'arrive_to', 'max_stops'].forEach(n => {
+    const e = document.querySelector(`[data-f="${i}.${n}"]`);
+    if (e && e.value !== '') extra[n] = e.value;
+  });
+  return [o, d, extra];
+}
 function legsCodes() {
   // [[origini, destinazioni], ...] per ogni volo
   const legs = [];
@@ -544,7 +555,7 @@ function syncDates() {
       h('button', { type: 'button', class: 'date-x', title: 'Nessun volo di ritorno', 'aria-label': 'Nessun volo di ritorno', onclick: e => { e.preventDefault(); askNoReturn(); } }, '×'));
     dateInputs = [inpOut, inpRet];
     box.append(h('div', { class: 'lab date-lab date-range' }, head,
-      rangePicker(inpOut, inpRet, () => legsCodes()[0] || [[], []], () => legsCodes()[1] || [[], []])));
+      rangePicker(inpOut, inpRet, () => calRoute(0), () => calRoute(1))));
     return;
   }
   for (let i = 0; i < n; i++) {
@@ -553,7 +564,7 @@ function syncDates() {
     const head = h('span', { class: 'date-head' }, h('span', { class: 'date-t', text: legName(i) }));
     inp.dataset.pid = 'd' + i;
     const legIdx = i;
-    const lab = h('div', { class: 'lab date-lab' }, head, datePicker(inp, () => legsCodes()[legIdx] || [[], []]));
+    const lab = h('div', { class: 'lab date-lab' }, head, datePicker(inp, () => calRoute(legIdx)));
     inp.addEventListener('change', () => {
       for (let j = i + 1; j < dateInputs.length; j++) {
         dateInputs[j].min = inp.value || today;

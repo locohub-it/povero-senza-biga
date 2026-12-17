@@ -7,7 +7,7 @@ from app.date_prices import DatePricesError
 def test_date_prices_ok(monkeypatch):
     calls = []
 
-    def fake(o, d, start, end, adults):
+    def fake(o, d, start, end, adults, hints):
         calls.append((o, d, start, end, adults))
         return {"2026-12-10": 15, "2026-12-11": 40}
 
@@ -17,6 +17,26 @@ def test_date_prices_ok(monkeypatch):
     assert r.status_code == 200
     assert r.json()["prices"] == {"2026-12-10": 15, "2026-12-11": 40}
     assert calls == [(["MXP"], ["BRI", "BDS"], "2026-12-01", "2027-01-30", 2)]
+
+
+def test_date_prices_passes_time_windows_and_stops_to_google(monkeypatch):
+    seen = []
+    monkeypatch.setattr(main, "fetch_date_prices", lambda o, d, s, e, a, hints: seen.append(hints) or {"2026-12-10": 15})
+    r = TestClient(main.app).get("/api/date-prices", params={
+        "origins": "BRI", "destinations": "BGY", "start": "2026-12-01", "end": "2026-12-30",
+        "depart_from": "08:00", "depart_to": "19:30", "arrive_to": "20:00", "max_stops": 0})
+    assert r.status_code == 200
+    h = seen[0]
+    assert (h.earliest_departure_hour, h.latest_departure_hour) == (8, 20)  # 19:30 si arrotonda per eccesso
+    assert (h.earliest_arrival_hour, h.latest_arrival_hour) == (None, 20)
+    assert h.max_stops == 0
+
+
+def test_date_prices_bad_time_is_400(monkeypatch):
+    monkeypatch.setattr(main, "fetch_date_prices", lambda *a: {})
+    r = TestClient(main.app).get("/api/date-prices", params={
+        "origins": "BRI", "destinations": "BGY", "start": "2026-12-01", "end": "2026-12-30", "depart_from": "mattina"})
+    assert r.status_code == 400
 
 
 def test_date_prices_bad_input(monkeypatch):

@@ -55,7 +55,7 @@ per giorno (`/api/date-prices`), che colora il selettore di date.
 |---|---|
 | `POST /api/search` | ricerca completa (body `SearchIn`); 422 se troppe query, 400 per dati non validi |
 | `POST /api/combine` | combinazione scelta a mano: body `{itineraries: [un volo per tappa, come da /api/search], adults, min_hours_at_destination}` (2-5 voli); risponde come una combinazione (`total`, `nights`, `links`...) piu' `problems` (avvisi se i voli non si incastrano o il margine e' corto: la mostra comunque). 400 se i voli non sono validi |
-| `GET /api/date-prices?origins=A,B&destinations=C&start=&end=&adults=` | prezzo minimo per giorno (sola andata). Max 6 codici per lato (`_codes`), 400 se codici/date non validi, 502 se `DatePricesError` |
+| `GET /api/date-prices?origins=A,B&destinations=C&start=&end=&adults=` + opzionali `depart_from`, `depart_to`, `arrive_from`, `arrive_to` (HH:MM), `max_stops` | prezzo minimo per giorno (sola andata); con le opzioni solo i voli dentro quelle fasce/scali (il frontend le legge dai filtri del volo e le manda sempre). 400 se un orario non e' valido. Max 6 codici per lato (`_codes`), 400 se codici/date non validi, 502 se `DatePricesError` |
 | `GET /api/airports?q=&limit=` | autocompletamento (codice IATA esatto, poi "inizia con" per citta'/nome, poi "contiene"; a parita' prima L, M, S) |
 | `GET /api/airports/{iata}` | un aeroporto, 404 se sconosciuto |
 | `GET /api/me`, `/healthz` | `{auth_required, max_queries}` (limite query da `MAX_QUERIES`, usato dal frontend) / stato |
@@ -64,7 +64,7 @@ Con `APP_PASSWORD` impostata tutti gli `/api/*` chiedono login (401), eccetto `/
 
 ### Calendario prezzi (`date_prices.py`)
 
-Usa il servizio "calendar graph" di Google Flights tramite la libreria `flights` (modulo `fli`). Una richiesta per
+Usa il servizio "calendar graph" di Google Flights (con fasce orarie e scali massimi come `GoogleHints`, quindi a ore intere e un po' larghe: 19:30 diventa 20) tramite la libreria `flights` (modulo `fli`). Una richiesta per
 COPPIA di aeroporti (Google rifiuta piu' arrivi nella stessa richiesta), poi per ogni giorno si tiene il minimo.
 Intervallo massimo `MAX_DAYS = 61`, date passate portate a oggi. Cache 6 ore (500 elementi), risultati vuoti non
 in cache. Un secondo tentativo dopo 1 s se la risposta e' vuota. Lock globale: il client HTTP di `fli` e' condiviso,
@@ -132,5 +132,5 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
   `airports.json` senza `tz` torna al confronto locale.
 - Il calendario fa una richiesta sequenziale per coppia di aeroporti (con lock): con 6x6 aeroporti e' lento.
   Aeroporti non presenti nell'enum di `fli` vengono saltati in silenzio.
-- Il calendario prezzi e la ricerca sono due fonti diverse: i prezzi colorati possono non coincidere con i voli trovati.
+- Il calendario prezzi e la ricerca sono due fonti diverse (anche con le fasce orarie: ore intere nel calendario, minuti esatti nella ricerca): i prezzi colorati possono non coincidere con i voli trovati.
 - I voli con `price = None` non entrano nelle combinazioni e un filtro prezzo li scarta.

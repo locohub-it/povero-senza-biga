@@ -15,6 +15,7 @@ from datetime import date, timedelta
 
 from .cache import TTLCache
 from .config import settings
+from .flights import GoogleHints
 
 MAX_DAYS = 61
 _cache = TTLCache(6 * 60 * 60, max_items=500)  # i prezzi del calendario cambiano lentamente
@@ -77,8 +78,12 @@ def parse_calendar_response(text: str) -> dict[str, float]:
 
 
 def fetch_date_prices(origins: list[str], destinations: list[str], start: str, end: str,
-                      adults: int = 1) -> dict[str, float]:
-    """{'YYYY-MM-DD': prezzo minimo} per i giorni tra start ed end (inclusi). Bloccante."""
+                      adults: int = 1, hints: GoogleHints | None = None) -> dict[str, float]:
+    """{'YYYY-MM-DD': prezzo minimo} per i giorni tra start ed end (inclusi). Bloccante.
+
+    Con `hints` (fasce orarie di partenza/arrivo e massimo di scali) il prezzo di ogni giorno è quello
+    del volo più economico che rispetta quei limiti, come sul calendario di Google Flights.
+    """
     d0, d1 = date.fromisoformat(start), date.fromisoformat(end)
     today = date.today()
     if d0 < today:
@@ -88,18 +93,30 @@ def fetch_date_prices(origins: list[str], destinations: list[str], start: str, e
     if (d1 - d0).days + 1 > MAX_DAYS:
         d1 = d0 + timedelta(days=MAX_DAYS - 1)
 
-    key = (tuple(sorted(origins)), tuple(sorted(destinations)), d0.isoformat(), d1.isoformat(), adults)
+    key = (tuple(sorted(origins)), tuple(sorted(destinations)), d0.isoformat(), d1.isoformat(), adults, hints)
     cached = _cache.get(key)
     if cached is not None:
         return cached
 
-    from fli.models import DateSearchFilters, FlightSegment, MaxStops, PassengerInfo, SeatType, TripType
+    from fli.models import (DateSearchFilters, FlightSegment, MaxStops, PassengerInfo, SeatType,
+                            TimeRestrictions, TripType)
     from fli.search import SearchDates
 
     from fli.search._urls import with_locale_params
 
     search = SearchDates()
     url = with_locale_params(search.BASE_URL, settings.currency, settings.language, "IT")
+
+    restrictions = None
+    stops = MaxStops.ANY
+    if hints is not None:
+        if any(v is not None for v in (hints.earliest_departure_hour, hints.latest_departure_hour,
+                                       hints.earliest_arrival_hour, hints.latest_arrival_hour)):
+            restrictions = TimeRestrictions(
+                earliest_departure=hints.earliest_departure_hour, latest_departure=hints.latest_departure_hour,
+                earliest_arrival=hints.earliest_arrival_hour, latest_arrival=hints.latest_arrival_hour)
+        stops = {0: MaxStops.NON_STOP, 1: MaxStops.ONE_STOP_OR_FEWER,
+                 2: MaxStops.TWO_OR_FEWER_STOPS}.get(hints.max_stops, MaxStops.ANY)
 
     def one_pair(o: str, d: str) -> dict[str, float]:
         dep, arr = _airports([o]), _airports([d])
@@ -108,8 +125,9 @@ def fetch_date_prices(origins: list[str], destinations: list[str], start: str, e
         filters = DateSearchFilters(
             trip_type=TripType.ONE_WAY,
             passenger_info=PassengerInfo(adults=adults),
-            flight_segments=[FlightSegment(departure_airport=dep, arrival_airport=arr, travel_date=d0.isoformat())],
-            stops=MaxStops.ANY,
+            flight_segments=[FlightSegment(departure_airport=dep, arrival_airport=arr, travel_date=d0.isoformat(),
+                                         time_restrictions=restrictions)],
+            stops=stops,
             seat_type=SeatType.ECONOMY,
             from_date=d0.isoformat(),
             to_date=d1.isoformat(),
