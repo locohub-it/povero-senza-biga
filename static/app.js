@@ -211,6 +211,7 @@ function monthPrices(origins, dests, y, m, adults, extra) {
   }
   return priceCache.get(key);
 }
+const isFlex = () => !!($('#flex') && $('#flex').checked);
 const curAdults = () => Math.min(9, Math.max(1, parseInt(el.adults.value, 10) || 1));
 
 let openPicker = null;
@@ -265,10 +266,11 @@ const legend = () => h('div', { class: 'dp-legend' },
 /* calendario: mostra `count` mesi da (y, m), carica i prezzi della tratta e li colora */
 function renderCalendar2(pop, { y, m, count, min, marks, onPick, route, onNav, title }) {
   const [origins, dests, extra] = route;
-  const canPrice = origins.length && dests.length;
+  const flex = isFlex(); // i prezzi per giorno si caricano solo con «Date flessibili»
+  const canPrice = flex && origins.length && dests.length;
   const months = [];
   for (let k = 0; k < count; k++) { const [yy, mm] = addMonth(y, m, k); months.push(monthGrid(yy, mm, { min, marks, onPick })); }
-  const status = h('div', { class: 'dp-status hint', text: canPrice ? 'Carico i prezzi…' : 'Inserisci gli aeroporti per vedere i prezzi per giorno.' });
+  const status = flex ? h('div', { class: 'dp-status hint', text: canPrice ? 'Carico i prezzi… (può volerci mezzo minuto)' : 'Inserisci gli aeroporti per vedere i prezzi per giorno.' }) : null;
   const prevOk = iso(y, m, 1) > todayIso().slice(0, 8) + '01';
   pop.replaceChildren(
     title || null,
@@ -277,7 +279,7 @@ function renderCalendar2(pop, { y, m, count, min, marks, onPick, route, onNav, t
       h('div', { class: 'dp-route hint', text: canPrice ? `${origins.join('/')} → ${dests.join('/')} · prezzi sola andata` + (extra && Object.keys(extra).length ? ' con i filtri di questo volo' : '') : '' }),
       h('button', { type: 'button', class: 'dp-nav', 'aria-label': 'Mese successivo', onclick: () => onNav(1) }, '›')),
     h('div', { class: 'dp-months' }, months.map(x => x.el)),
-    legend(),
+    flex ? legend() : null,
     status);
   if (!canPrice) return;
   const token = `${y}-${m}-${origins}-${dests}`;
@@ -298,6 +300,11 @@ function renderCalendar2(pop, { y, m, count, min, marks, onPick, route, onNav, t
 function openPop(wrap, pop) {
   wrap.append(pop);
   openPicker = pop;
+  // il calendario grande di una tappa a destra non deve uscire dalla finestra
+  if (getComputedStyle(pop).position === 'absolute') {
+    const over = pop.getBoundingClientRect().right - (document.documentElement.clientWidth - 8);
+    if (over > 0) pop.style.left = -over + 'px';
+  }
   setTimeout(() => document.addEventListener('mousedown', outsidePicker, true), 0);
 }
 function hijackValue(inp, render) {
@@ -324,10 +331,12 @@ function datePicker(inp, getRoute) {
     const min = inp.min || todayIso();
     const start = inp.value || min;
     let y = Number(start.slice(0, 4)), m = Number(start.slice(5, 7)) - 1;
-    const pop = h('div', { class: 'dp-pop', role: 'dialog', 'aria-label': 'Scegli la data' });
+    const big = isFlex();
+    const count = big && window.innerWidth >= 760 ? 2 : 1;
+    const pop = h('div', { class: 'dp-pop' + (big ? ' dp-big' : ''), role: 'dialog', 'aria-label': 'Scegli la data' });
     pop.dataset.owner = inp.dataset.pid;
     const draw = () => renderCalendar2(pop, {
-      y, m, count: 1, min, route: getRoute(),
+      y, m, count, min, route: getRoute(),
       marks: ds => ds === inp.value ? ' sel' : '',
       onPick: ds => { inp.value = ds; inp.dispatchEvent(new Event('change', { bubbles: true })); closePicker(); },
       onNav: k => { [y, m] = addMonth(y, m, k); draw(); },
@@ -357,11 +366,12 @@ function rangePicker(inpOut, inpRet, getRouteOut, getRouteRet) {
     if (openPicker && openPicker.dataset.owner === 'range') { closePicker(); return; }
     closePicker();
     const today = todayIso();
-    let phase = inpOut.value ? 'ret' : 'out';
+    let phase = 'out'; // a ogni apertura si riparte dalla partenza
     const start = inpOut.value || today;
     let y = Number(start.slice(0, 4)), m = Number(start.slice(5, 7)) - 1;
-    const count = window.innerWidth >= 760 ? 2 : 1;
-    const pop = h('div', { class: 'dp-pop dp-big', role: 'dialog', 'aria-label': 'Scegli andata e ritorno' });
+    const big = isFlex();
+    const count = big && window.innerWidth >= 760 ? 2 : 1;
+    const pop = h('div', { class: 'dp-pop' + (big ? ' dp-big' : ''), role: 'dialog', 'aria-label': 'Scegli andata e ritorno' });
     pop.dataset.owner = 'range';
     const fire = inp => inp.dispatchEvent(new Event('change', { bubbles: true }));
     const draw = () => {
@@ -1188,6 +1198,8 @@ function init() {
   ['adults', 'minhours'].forEach(id => { el[id] = $('#' + id); });
 
   restoreForm(LS.get('psb_form', null));
+  $('#flex').checked = !!LS.get('psb_flex', false);
+  $('#flex').addEventListener('change', () => { closePicker(); LS.set('psb_flex', $('#flex').checked); });
 
   const persist = debounce(() => { LS.set('psb_form', collectForm()); }, 400);
   const onChange = () => { updateEstimate(); persist(); };

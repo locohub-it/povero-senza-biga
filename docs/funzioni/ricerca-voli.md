@@ -86,6 +86,9 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
   `retOn`, `legsCodes()`, `MAX_LEGS = 5`. Con 2 caselle (Da, A) l'A/R e' sottinteso e le date si scelgono con un
   calendario unico (`rangePicker`); con piu' caselle compare "Ritorno a" e ogni volo ha un `datePicker`. La X sul
   ritorno chiede conferma (`confirmDialog`, `askNoReturn`), "Aggiungi ritorno" lo ripristina.
+- Due modi di scegliere le date: di base un calendario semplice (un mese, senza prezzi, nessuna chiamata); con la casella
+  "Date flessibili" (`#flex`, ricordata in `localStorage` `psb_flex`) il calendario grande (due mesi sul desktop) carica e colora i
+  prezzi. Ogni apertura del calendario A/R riparte dalla scelta dell'andata.
 - Calendario: `renderCalendar2`, `monthPrices` (chiama `/api/date-prices`, cache di pagina `priceCache`, una richiesta
   copre 2 mesi), `paintPrices` colora verde/grigio/arancio per terzili.
 - Filtri: `filterPanel(dir, title)` uno per volo; `buildFilters` li converte (ore -> minuti per scalo e durata).
@@ -116,7 +119,7 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
 - Il prezzo massimo del viaggio scarta anche i singoli voli che da soli lo superano; se nessuna combinazione ci sta,
   `stats.cheapest_over_budget` dice quanto costa la piu' economica.
 - Il frontend non ricalcola nulla di ricerca: mostra cio' che manda il backend (anche la combinazione scelta a mano passa da `/api/combine`). Le chiavi `localStorage` sono
-  `psb_form`, `psb_budget`, `psb-theme`: cambiare il formato di `psb_form` richiede di aggiornare `migrateForm`.
+  `psb_form`, `psb_budget`, `psb_flex`, `psb-theme`: cambiare il formato di `psb_form` richiede di aggiornare `migrateForm`.
 - Prezzi indicativi: si prenota sempre sul sito della compagnia o su Google Flights.
 
 ## Trappole note

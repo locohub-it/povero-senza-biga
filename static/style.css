@@ -507,3 +507,4 @@ details.it.picked { border-color: var(--accent); box-shadow: 0 0 0 2px var(--acc
 .mine { scroll-margin-top: 12px; }
 .combos.single { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 760px) { .combos.single { max-width: 560px; } }
+.flex-opt { margin-top: 8px; }

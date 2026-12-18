@@ -14,7 +14,7 @@ Qui indichi N aeroporti di partenza e M di arrivo e l'app li incrocia tutti. And
 
 - **Multi-aeroporto**: fino a 6 aeroporti di partenza e 6 di arrivo, tutti incrociati in una sola ricerca. Puoi partire da un aeroporto e rientrare in un altro, anche con compagnie diverse.
 - **Viaggi a tappe**: con il **+** accanto all'arrivo aggiungi altre tappe (es. Bari → Milano → Torino → Bari).
-- **Calendario con i prezzi**: ogni giorno è colorato in verde (economico), grigio (nella media) o arancio (caro).
+- **Calendario con i prezzi** (spuntando «Date flessibili»): ogni giorno è colorato in verde (economico), grigio (nella media) o arancio (caro).
 - **Filtri orari** su partenza e arrivo, separati per andata e ritorno. Esempio: "arrivo entro le 20:00" per fare il check-in. Se imposti solo "entro le X", gli arrivi tra mezzanotte e le 05:00 vengono esclusi.
 - **Scali lunghi = città gratis**: gli scali lunghi sono evidenziati e c'è il filtro "solo scali lunghi" (soglia predefinita 6 ore).
 - Scali massimi, durata minima/massima dello scalo, durata massima del viaggio e **prezzo massimo dell'intero viaggio**.
