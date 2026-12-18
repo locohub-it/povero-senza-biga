@@ -1,16 +1,14 @@
 """Prezzo più basso per ogni giorno (sola andata), per colorare il calendario.
 
-Usa lo stesso servizio di Google Flights che colora il calendario sul loro sito
-(tramite la libreria open source `flights`/fli): una sola richiesta copre più
-aeroporti di partenza e di arrivo e fino a 61 giorni.
+Usa la libreria open source `flights`/fli (0.11+): Google ha spento il vecchio servizio
+"calendar graph", quindi la libreria legge la pagina di Google Flights di ogni singolo
+giorno (più richieste in parallelo). Con fasce orarie e scali massimi il prezzo è quello
+del volo più economico che li rispetta.
 """
 
 from __future__ import annotations
 
-import json
-import re
 import threading
-import time
 from datetime import date, timedelta
 
 from .cache import TTLCache
@@ -19,7 +17,7 @@ from .flights import GoogleHints
 
 MAX_DAYS = 61
 _cache = TTLCache(6 * 60 * 60, max_items=500)  # i prezzi del calendario cambiano lentamente
-_lock = threading.Lock()  # il client HTTP di fli è condiviso: una richiesta alla volta
+_lock = threading.Lock()  # una ricerca di calendario alla volta: ognuna fa già tante richieste in parallelo
 
 
 class DatePricesError(Exception):
@@ -35,46 +33,6 @@ def _airports(codes: list[str]):
         if a is not None:
             out.append([a, 0])
     return out
-
-
-_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def parse_calendar_response(text: str) -> dict[str, float]:
-    """Estrae {data: prezzo} dalla risposta di GetCalendarGraph.
-
-    La risposta è una serie di righe JSON; i prezzi stanno in elementi
-    [\"YYYY-MM-DD\", null, [[null, prezzo], token], ...]. Li cerchiamo ovunque,
-    così un piccolo cambio di struttura non ci lascia senza prezzi.
-    """
-    prices: dict[str, float] = {}
-
-    def walk(x):
-        if isinstance(x, list):
-            if (len(x) >= 3 and isinstance(x[0], str) and _DATE_RE.match(x[0])
-                    and isinstance(x[2], list) and x[2] and isinstance(x[2][0], list)
-                    and len(x[2][0]) >= 2 and isinstance(x[2][0][1], (int, float))):
-                d, p = x[0], x[2][0][1]
-                if p > 0 and (d not in prices or p < prices[d]):
-                    prices[d] = round(p)
-                return
-            for y in x:
-                walk(y)
-        elif isinstance(x, str) and x[:1] == "[" and "-" in x[:400]:
-            try:
-                walk(json.loads(x))
-            except ValueError:
-                pass
-
-    for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("["):
-            continue
-        try:
-            walk(json.loads(line))
-        except ValueError:
-            continue
-    return prices
 
 
 def fetch_date_prices(origins: list[str], destinations: list[str], start: str, end: str,
@@ -102,10 +60,7 @@ def fetch_date_prices(origins: list[str], destinations: list[str], start: str, e
                             TimeRestrictions, TripType)
     from fli.search import SearchDates
 
-    from fli.search._urls import with_locale_params
-
     search = SearchDates()
-    url = with_locale_params(search.BASE_URL, settings.currency, settings.language, "IT")
 
     restrictions = None
     stops = MaxStops.ANY
@@ -132,20 +87,11 @@ def fetch_date_prices(origins: list[str], destinations: list[str], start: str, e
             from_date=d0.isoformat(),
             to_date=d1.isoformat(),
         )
-        for attempt in range(2):
-            with _lock:
-                res = search.client.post(url=url, data=f"f.req={filters.encode()}", impersonate="chrome",
-                                         allow_redirects=True)
-            if res.status_code != 200:
-                raise DatePricesError(f"Google ha risposto {res.status_code}")
-            got = parse_calendar_response(res.text)
-            if got:
-                return got
-            time.sleep(1.0)  # a volte la risposta arriva vuota: un secondo tentativo basta
-        return {}
+        with _lock:
+            found = search.search(filters, currency=settings.currency, language=settings.language, country="IT")
+        return {r.date[0].date().isoformat(): round(r.price) for r in found or [] if r.price and r.price > 0}
 
-    # Google accetta più aeroporti di partenza/arrivo nella stessa richiesta solo a volte:
-    # una richiesta per coppia è più lenta ma affidabile. Per ogni giorno si tiene il minimo.
+    # Una ricerca per coppia di aeroporti; per ogni giorno si tiene il prezzo minimo.
     prices: dict[str, float] = {}
     errors = []
     pairs = [(o, d) for o in origins for d in destinations if o != d]

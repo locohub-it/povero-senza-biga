@@ -64,11 +64,11 @@ Con `APP_PASSWORD` impostata tutti gli `/api/*` chiedono login (401), eccetto `/
 
 ### Calendario prezzi (`date_prices.py`)
 
-Usa il servizio "calendar graph" di Google Flights (con fasce orarie e scali massimi come `GoogleHints`, quindi a ore intere e un po' larghe: 19:30 diventa 20) tramite la libreria `flights` (modulo `fli`). Una richiesta per
-COPPIA di aeroporti (Google rifiuta piu' arrivi nella stessa richiesta), poi per ogni giorno si tiene il minimo.
-Intervallo massimo `MAX_DAYS = 61`, date passate portate a oggi. Cache 6 ore (500 elementi), risultati vuoti non
-in cache. Un secondo tentativo dopo 1 s se la risposta e' vuota. Lock globale: il client HTTP di `fli` e' condiviso,
-una richiesta alla volta. `parse_calendar_response` cerca i prezzi ovunque nella risposta (tollerante ai cambi di struttura).
+Usa `SearchDates` della libreria `flights` (modulo `fli`, 0.11+): Google ha spento il vecchio servizio "calendar graph",
+quindi si scarica la pagina di Google Flights di OGNI giorno (in parallelo, con limite di frequenza della libreria).
+Fasce orarie e scali massimi come `GoogleHints` (ore intere: 19:30 diventa 20); le fasce le applica `fli` sui voli letti.
+Una ricerca per COPPIA di aeroporti, per ogni giorno si tiene il minimo. Intervallo massimo `MAX_DAYS = 61`, date passate
+portate a oggi. Cache 6 ore (500 elementi), risultati vuoti non in cache. Lock globale: una ricerca di calendario alla volta.
 
 ### Aeroporti (`app/data/airports.json`)
 
@@ -121,8 +121,8 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
 
 ## Trappole note
 
-- Dipende da Google, senza API ufficiale: puo' rompersi a ogni cambio di pagina (`fast-flights==3.1.0`, `flights==0.9.0`
-  fissati in `requirements.txt`). `date_prices.py` usa anche parti private di `fli` (`fli.search._urls`, `search.client`).
+- Dipende da Google, senza API ufficiale: puo' rompersi a ogni cambio di pagina (`fast-flights==3.1.0`, `flights==0.11.1`
+  fissati in `requirements.txt`). Se il calendario resta senza prezzi, controllare per prima cosa se c'e' una `flights` piu' nuova.
 - Dall'IP del container Google puo' mostrare anti-robot o 429: l'errore e' leggibile nei messaggi e nei log
   (`povero.flights`). Il campo `retryable` di `FlightSearchError` esiste ma nessun codice lo mette a False: si ritenta sempre.
 - La cache dei voli e' in memoria del processo: si perde al riavvio e vale 30 min (`CACHE_TTL_MINUTES`). La chiave
@@ -130,7 +130,7 @@ toglie province e dettagli. Va rigenerato solo a mano: `python scripts/build_air
 - Gli orari restano locali senza fuso ovunque, tranne nel margine tra due voli (UTC). "N notti" (`nights`), "+1 giorno",
   filtri a fasce orarie e ordinamento per partenza usano apposta date/ore locali. Un aeroporto aggiunto a mano ad
   `airports.json` senza `tz` torna al confronto locale.
-- Il calendario fa una richiesta sequenziale per coppia di aeroporti (con lock): con 6x6 aeroporti e' lento.
+- Il calendario fa una pagina per giorno e per coppia di aeroporti: 4 coppie x 61 giorni ~25 s; con 6x6 e' molto lento.
   Aeroporti non presenti nell'enum di `fli` vengono saltati in silenzio.
 - Il calendario prezzi e la ricerca sono due fonti diverse (anche con le fasce orarie: ore intere nel calendario, minuti esatti nella ricerca): i prezzi colorati possono non coincidere con i voli trovati.
 - I voli con `price = None` non entrano nelle combinazioni e un filtro prezzo li scarta.

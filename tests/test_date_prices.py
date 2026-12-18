@@ -55,11 +55,19 @@ def test_date_prices_upstream_error(monkeypatch):
     assert r.status_code == 502
 
 
-def test_parse_calendar_response():
-    from app.date_prices import parse_calendar_response
-    inner = '[[null,[[1,2,3]],0,"x","y"],[["2026-12-01",null,[[null,25],"tok"],1],["2026-12-02",null,[[null,16],"tok"],1],["2026-12-03",null,[null,"tok"],1]]]'
-    import json
-    text = ")]}'\n\n" + json.dumps([["wrb.fr", None, inner, None, None, None, "generic"], ["di", 46], ["af.httprm", 46, "x", 1]])
-    assert parse_calendar_response(text) == {"2026-12-01": 25, "2026-12-02": 16}
-    error = ")]}'\n\n" + json.dumps([["wrb.fr", None, None, None, None, [13, None, []]]])
-    assert parse_calendar_response(error) == {}
+def test_fetch_date_prices_takes_minimum_across_airport_pairs(monkeypatch):
+    from datetime import datetime, timedelta, date
+    from types import SimpleNamespace
+    import fli.search
+    from app import date_prices
+
+    day = date.today() + timedelta(days=10)
+    prices = iter([40.0, 25.4])
+
+    class Fake:
+        def search(self, filters, **kw):
+            return [SimpleNamespace(date=(datetime.combine(day, datetime.min.time()),), price=next(prices))]
+
+    monkeypatch.setattr(fli.search, "SearchDates", Fake)
+    got = date_prices.fetch_date_prices(["BRI", "BDS"], ["BGY"], day.isoformat(), day.isoformat())
+    assert got == {day.isoformat(): 25}
